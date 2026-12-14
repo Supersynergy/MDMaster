@@ -503,7 +503,11 @@ mod tests {
         fs::write(&utf8_path, sample).unwrap();
         // Start right inside a multi-byte UTF-8 character ('ü' starts at byte 2)
         let win = read_file_window(utf8_path.to_str().unwrap(), 3, 12);
-        assert!(matches!(win.code, FileResultCode::Success), "{}", win.content);
+        assert!(
+            matches!(win.code, FileResultCode::Success),
+            "{}",
+            win.content
+        );
         assert!(win.has_more);
         assert!(!win.content.is_empty());
 
@@ -517,7 +521,11 @@ mod tests {
             f.write_all(tail_line.as_bytes()).unwrap();
         }
         let tail = read_file_tail(giant_path.to_str().unwrap(), tail_line.len());
-        assert!(matches!(tail.code, FileResultCode::Success), "{}", tail.content);
+        assert!(
+            matches!(tail.code, FileResultCode::Success),
+            "{}",
+            tail.content
+        );
         assert_eq!(tail.content, tail_line);
         assert_eq!(tail.total_bytes, giant_offset + tail_line.len() as u64);
         assert!(!tail.has_more);
