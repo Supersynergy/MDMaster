@@ -224,7 +224,8 @@ function TextEditor(props: TextEditorProps) {
   })
 
   const filePath = curFile.path
-  const savedPathRef = useRef<string>(undefined)
+  // The file registry is not reactive. Refresh the preview base even when the text is unchanged.
+  const [savedPath, setSavedPath] = useState<string>()
   // Snapshot before the first effect, including React's StrictMode replay.
   const [initialDocument] = useState(() => ({
     file: curFile,
@@ -236,7 +237,7 @@ function TextEditor(props: TextEditorProps) {
   const isMarkdown = fileTypeConfig.type === 'markdown'
 
   useLayoutEffect(() => {
-    if (filePath && filePath === savedPathRef.current) return
+    if (filePath && filePath === savedPath) return
     let cancelled = false
     setLoadError(undefined)
     initialFileContent.delete(initialDocument.file)
@@ -285,6 +286,7 @@ function TextEditor(props: TextEditorProps) {
     }
   }, [
     filePath,
+    savedPath,
     preloadedContent,
     unsavedContent,
     isMarkdown,
@@ -332,9 +334,9 @@ function TextEditor(props: TextEditorProps) {
             return
           }
           if (needsPath) {
-            savedPathRef.current = path
             const name = getFileNameFromPath(path)
             updateFileObject(id, { ...file, path, name })
+            setSavedPath(path)
             insertNodeToFolderData({ ...file, name, path })
           }
           // Do not mark edits made while the dialog or write was pending as saved.

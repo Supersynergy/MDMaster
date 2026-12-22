@@ -37,7 +37,15 @@ export function resolveReadmeAsset(filePath: string | undefined, target: string)
   const base = getFolderPathFromPath(filePath) || ''
   const separator = base.includes('\\') ? '\\' : '/'
   const prefix = /^[A-Za-z]:/.exec(base)?.[0] || (base.startsWith(separator) ? separator : '')
-  const parts = `${base}${separator}${target.split(/[?#]/, 1)[0]}`.split(/[\\/]+/)
+  // convertFileSrc expects a filesystem path. Decode only the relative URL,
+  // after removing its suffix so that %23 and %3F remain filename characters.
+  let relative = target.split(/[?#]/, 1)[0]
+  try {
+    relative = decodeURIComponent(relative)
+  } catch {
+    // Like local links, keep literal percent signs in unescaped filenames.
+  }
+  const parts = `${base}${separator}${relative}`.split(/[\\/]+/)
   const normalized: string[] = []
 
   for (const part of parts) {

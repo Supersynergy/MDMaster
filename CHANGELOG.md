@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.104.2
+
+- Reading Preview now decodes relative image paths once, so spaces, umlauts and encoded `#` characters resolve to the intended file after Save As and moving a project copy. Markdown references stay relative.
+
 ## 0.104.1 — 2026-12-09
 
 - **In-Preview Search (`⌘F`):** Reading Preview now supports instant in-document search with match highlighting, active-match navigation (`Enter`/`Shift+Enter`/`⌘G`), case-sensitivity toggle, safe match capping for 670 KB+ books, and a toolbar search button.

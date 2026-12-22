@@ -278,19 +278,13 @@ jobs:
           for pattern in "mdviewy_${version}_aarch64.dmg" "mdviewy_${version}_x64.dmg" "mdviewy_${version}_x64-setup.exe" "mdviewy_offline_${version}_x64-setup.exe" "mdviewy_${version}_x64_*.msi" "mdviewy_offline_${version}_x64_*.msi" "mdviewy_${version}_amd64.deb" "mdviewy-${version}-*.x86_64.rpm" "mdviewy_${version}_amd64.AppImage"; do
             compgen -G "$pattern" > /dev/null || { echo "Missing release asset: $pattern"; exit 1; }
           done
-          sha256sum * > SHA256SUMS.txt
+          sha256sum -- * > SHA256SUMS.txt
 
       - run: |
           cat > release.txt << 'EOF'
           ## MDMaster
 
-          mdviewy is now **MDMaster**. Existing settings, app identifiers, `mdviewy` CLI alias, and `mdviewy://` links remain compatible alongside `mdmaster` CLI and `mdmaster://` deep links.
-
-          ### Highlights
-          - **Large Markdown books (200 KB – 32 MB):** Eliminated synchronous main-thread freezes during editor events; large documents open in instant Reading Preview (≥200 KB) or virtualized Source mode (≥2.5 MB) with one-click switching.
-          - **Reading Preview search, TOC & frontmatter:** Full in-preview search (`⌘F` / `Ctrl+F`), interactive scroll-synced Table of Contents, and clean YAML frontmatter headers.
-          - **Links & context menus:** One-click links in reading surfaces, modifier-click in editors, automatic URL/path/wiki-link detection, and rich context menus for links, images, selections, tabs, and the file tree.
-          - **Reliability:** Safer autosave queue, startup recovery UI, exact preservation of filenames with leading/trailing spaces, active-window watchdog grace period, and non-blocking boot init guard.
+          Reading Preview now decodes relative image paths once, so spaces, umlauts and encoded `#` characters resolve to the intended file after Save As and moving a project copy. Markdown references stay relative.
 
           ## Downloads
 
