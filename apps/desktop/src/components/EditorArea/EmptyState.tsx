@@ -43,13 +43,13 @@ export const EmptyState = memo(() => {
         <div className='primary-actions'>
           <ActionButton $variant='primary' onClick={openFolderDialog}>
             <i className='ri-folder-open-line' />
-            <span>{t('file.openDir')}</span>
+            <span>{t('sidebarExplorer.openFolder', 'Open folder')}</span>
             <kbd>⌘O</kbd>
           </ActionButton>
           <div className='secondary-row'>
             <ActionButton onClick={openFile}>
               <i className='ri-file-line' />
-              <span>{t('file.openFile')}</span>
+              <span>{t('sidebarExplorer.openFile', 'Open file')}</span>
             </ActionButton>
             <ActionButton onClick={() => addNewMarkdownFileEdit({ fileName: 'new-file.md', content: '' })}>
               <i className='ri-add-line' />
@@ -60,7 +60,7 @@ export const EmptyState = memo(() => {
 
         <p className='trust-note'>
           <i className='ri-shield-check-line' />
-          Local-first. No account. Nothing is indexed until you choose a folder.
+          {t('sidebarExplorer.note', 'The Markdown index stays off until you start it.')}
         </p>
 
         <div className='shortcuts'>

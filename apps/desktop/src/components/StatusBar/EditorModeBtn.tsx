@@ -1,5 +1,6 @@
 import { EVENT } from '@/constants'
 import { useCommandStore, useEditorStore } from '@/stores'
+import useFileTypeConfigStore from '@/stores/useFileTypeConfigStore'
 import useEditorViewTypeStore from '@/stores/useEditorViewTypeStore'
 import { memo, useCallback } from 'react'
 import styled from 'styled-components'
@@ -48,7 +49,8 @@ export const EditorModeBtn = memo(() => {
     execute(EVENT.app_toggleEditorType)
   }, [execute])
 
-  if (!activeId) return null
+  const office = useFileTypeConfigStore((s) => activeId && s.getFileTypeConfigById(activeId)?.type === 'office')
+  if (!activeId || office) return null
 
   const cur = editorViewTypeMap.get(activeId) ?? WYSIWYG_VIEW_TYPE
   const isWys = cur === WYSIWYG_VIEW_TYPE

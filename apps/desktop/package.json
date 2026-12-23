@@ -1,6 +1,6 @@
 {
   "name": "@mdviewy/desktop",
-  "version": "0.104.2",
+  "version": "0.105.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host",

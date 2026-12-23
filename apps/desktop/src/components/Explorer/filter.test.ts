@@ -89,3 +89,18 @@ describe('explorer filter', () => {
     expect(filtered?.[0]?.children?.length).toBe(MAX_FILTERED_FILES)
   })
 })
+
+it('matches relative paths and ranks an exact hit after 1500 before limiting the flat list', async () => {
+  const { rankFiles } = await import('./FlatResults')
+  const many = Array.from({ length: 1600 }, (_, i) => file(String(i), `other-flow.md-${i}`))
+  const tree = [dir('root', 'workspace', [dir('docs', 'docs', [...many, file('exact', 'flow.md')])])]
+  const filter = { ...DEFAULT_EXPLORER_FILTER, query: 'flow.md' }
+  const matches = filterExplorerTree(tree, filter, Infinity)!
+  const { sorted, total } = rankFiles(matches, filter.query, {})
+  expect(total).toBe(1601)
+  expect(sorted).toHaveLength(MAX_FILTERED_FILES)
+  expect(sorted[0].id).toBe('exact')
+  const pathHits = filterExplorerTree(tree, { ...filter, query: 'docs/flow' })!
+  expect(pathHits[0].children?.[0].children?.[0].id).toBe('exact')
+  expect(filterExplorerTree(tree, { ...filter, query: 'workspace/docs' })?.[0].children).toEqual([])
+})

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.105.0 — 2026-12-23
+
+- **Editor tabs:** The active document name is now the main heading. Tab titles
+  work with the keyboard, show focus and announce unsaved changes. Navigation,
+  close, new-tab and more-actions buttons have German and English labels.
+
+- **Local draft recovery:** Use “Protect this draft” in an editable Markdown or
+  plain-text tab. Only that tab in this session is covered. After 2 seconds idle
+  (at most 15 seconds of continuous typing before capture), MDMaster encrypts
+  the latest text with your passphrase in the local app data folder. Until
+  confirmation, recent edits can be lost. Sensitive patterns pause protection;
+  detection is incomplete. Keep the passphrase: it cannot be reset. Limits:
+  1 MiB UTF-8 per draft, 20 records and 24 MiB overall. Stopping, saving or
+  discarding does not erase encrypted copies. There is no automatic eviction
+  or deletion control. “Recover draft” opens a new unsaved plain-text tab;
+  save it explicitly to a new location. The first save of a recovered draft
+  and Save Copy after a conflict require an unused destination. If it is taken,
+  the draft stays open and the existing file is not replaced.
+
+- **Editor:** Check the last loaded or saved text before replacing a file.
+  External edits or deletion pause autosave and offer Save As for the draft.
+
+- **Explorer:** Open a file, folder or recent item directly from the sidebar.
+  Filter by name or relative path. The list ranks matches before showing the
+  top 1,500. A partial folder view offers to open a smaller folder.
+- **Markdown library:** Choose folders and start or stop indexing yourself.
+  Text search is off by default. Expand identical files to see every location.
+- **Office preview on macOS:** Read DOCX, DOC and ODT files as formatted pages
+  using an existing LibreOffice installation. MDMaster never edits the original.
+
 ## 0.104.2
 
 - Reading Preview now decodes relative image paths once, so spaces, umlauts and encoded `#` characters resolve to the intended file after Save As and moving a project copy. Markdown references stay relative.

@@ -1,5 +1,8 @@
 import { getFileObject, getFileObjectByPath } from '@/helper/files'
 import { createFile } from '@/helper/filesys'
+import type { EditorViewType } from 'rme'
+import useEditorViewTypeStore from '@/stores/useEditorViewTypeStore'
+import useFileTypeConfigStore from '@/stores/useFileTypeConfigStore'
 import { initialFileContent } from '@/services/file-info'
 import { useEditorStateStore, useEditorStore } from '@/stores'
 import i18n from 'i18next'
@@ -61,6 +64,22 @@ export const addMarkdownFileEdit = async (params: AddMarkdownFileEditParams) => 
     })
   }
   return newFile.id
+}
+
+// A recovered document is never a preview or a replacement for an existing tab,
+// including the empty welcome tab. Its first write must go through Save As.
+export function addRecoveredDraft(content: string) {
+  const file = createFile({ name: `${i18n.t('draft.recovered') || 'Recovered'}.txt`, ext: 'txt', content })
+  // Prepare both stores before publishing the tab: Editor must not update a
+  // mounted toolbar during render or briefly choose Markdown/preview mode.
+  const source = 'sourceCode' as EditorViewType
+  useEditorViewTypeStore.getState().setEditorViewType(file.id, source)
+  useFileTypeConfigStore.getState().setFileTypeConfig(file.id, {
+    type: 'text', defaultMode: source, supportedModes: [source],
+  })
+  useEditorStateStore.getState().setIdStateMap(file.id, { hasUnsavedChanges: true })
+  useEditorStore.setState(state => ({ opened: [...state.opened, file.id], activeId: file.id }))
+  return file.id
 }
 
 export const addEmptyEditorTab = async () => {

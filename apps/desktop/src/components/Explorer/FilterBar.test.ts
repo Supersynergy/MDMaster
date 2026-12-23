@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { loadFilter } from './FilterBar'
+import { loadFilter, saveFilter } from './FilterBar'
+import { DEFAULT_EXPLORER_FILTER } from './filter'
 
 const STORAGE_KEY = 'mdviewy.explorer.filter'
 
@@ -72,5 +73,11 @@ describe('explorer filter persistence', () => {
       hideHidden: true,
       flat: false,
     })
+  })
+
+  it('preserves an explicitly saved MD-only default across restarts', () => {
+    saveFilter({ ...DEFAULT_EXPLORER_FILTER, scope: 'md' })
+    expect(loadFilter().scope).toBe('md')
+    expect(loadFilter().scope).toBe('md')
   })
 })

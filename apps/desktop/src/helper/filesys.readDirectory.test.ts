@@ -35,3 +35,8 @@ describe('readDirectory', () => {
     expect(root.children?.[0].id).toEqual(expect.any(String))
   })
 })
+
+it('keeps a partial flag even when the native entry limit leaves no visible files', async () => {
+  invokeMock.mockResolvedValueOnce({ code: FileResultCode.Success, content: '[]', partial: true }).mockResolvedValueOnce('docs')
+  expect((await readDirectory('/docs'))[0].partial).toBe(true)
+})

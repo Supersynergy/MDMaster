@@ -2,6 +2,7 @@ import Explorer from '@/components/Explorer'
 import { RIGHTBARITEMKEYS } from '@/constants'
 import classNames from 'classnames'
 import { lazy, memo, Suspense, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Tooltip } from 'zens'
 import { Container as SideBarContainer, SideBarHeader } from './styles'
 
@@ -22,6 +23,19 @@ const BookMarks = {
   ),
 }
 
+const LazyMdLibrary = lazy(() => import('@/components/MdLibrary'))
+
+const Library = {
+  title: RIGHTBARITEMKEYS.Library,
+  key: RIGHTBARITEMKEYS.Library,
+  icon: <i className='ri-markdown-line' />,
+  components: (
+    <Suspense fallback={<div style={{ padding: 12, fontSize: 12, opacity: 0.6 }}>Loading…</div>}>
+      <LazyMdLibrary />
+    </Suspense>
+  ),
+}
+
 const SearchTrigger = {
   title: RIGHTBARITEMKEYS.Search,
   key: RIGHTBARITEMKEYS.Search,
@@ -31,9 +45,8 @@ const SearchTrigger = {
 }
 
 function SideBar() {
-  const [activeRightBarItemKey, setActiveRightBarItemKey] = useState<RIGHTBARITEMKEYS>(
-    RIGHTBARITEMKEYS.Explorer,
-  )
+  const { t } = useTranslation()
+  const [activeRightBarItemKey, setActiveRightBarItemKey] = useState<RIGHTBARITEMKEYS>(RIGHTBARITEMKEYS.Explorer)
 
   const leftBarDataSource: RightBarItem[] = useMemo(() => {
     return [
@@ -43,6 +56,7 @@ function SideBar() {
         icon: <i className='ri-file-list-3-line' />,
         components: <Explorer />,
       },
+      Library,
       BookMarks,
     ]
   }, [])
@@ -52,10 +66,9 @@ function SideBar() {
     return activeItem
   }, [activeRightBarItemKey, leftBarDataSource])
 
-  const noActiveItem = !activeRightBarItemKey
 
   return (
-    <SideBarContainer noActiveItem={noActiveItem}>
+    <SideBarContainer>
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', width: '100%' }}>
         <SideBarHeader>
           {leftBarDataSource.map((item) => {
@@ -68,11 +81,14 @@ function SideBar() {
               setActiveRightBarItemKey(item.key)
             }
 
+            const label = item.key === RIGHTBARITEMKEYS.Library
+              ? t('library.title', { defaultValue: 'Markdown library' })
+              : item.title
             return (
-              <Tooltip key={item.key} title={item.title}>
-                <div className={cls} onClick={handleRightBarItemClick}>
+              <Tooltip key={item.key} title={label}>
+                <button type='button' className={cls} aria-label={label} aria-pressed={activeRightBarItemKey === item.key} onClick={handleRightBarItemClick}>
                   {item.icon}
-                </div>
+                </button>
               </Tooltip>
             )
           })}

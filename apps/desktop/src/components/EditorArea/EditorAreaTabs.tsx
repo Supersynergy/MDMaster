@@ -20,6 +20,33 @@ const Container = styled.div`
   flex: 0 0 auto;
   background-color: ${(props) => props.theme.editorTabBgColor};
 
+  button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
+
+  .tab-items__right .close:focus-visible {
+    opacity: 1;
+  }
+
+  .tab-title {
+    display: block;
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 3px 2px;
+    cursor: pointer;
+  }
+
+  .tab-title[aria-current='true'] {
+    font-weight: 600;
+  }
+
   .tab-items {
     display: flex;
     flex: 0 1 auto;
@@ -137,14 +164,15 @@ const EditorAreaTabs = memo(() => {
   return (
     <Container>
       <div className='tab-control'>
-        <MfIconButton icon='ri-arrow-left-line' size='small' rounded='smooth' onClick={() => moveActiveTab('left')} />
-        <MfIconButton icon='ri-arrow-right-line' size='small' rounded='smooth' onClick={() => moveActiveTab('right')} />
+        <MfIconButton icon='ri-arrow-left-line' ariaLabel={t('tabBar.previous')} disabled={opened.length < 2} size='small' rounded='smooth' onClick={() => moveActiveTab('left')} />
+        <MfIconButton icon='ri-arrow-right-line' ariaLabel={t('tabBar.next')} disabled={opened.length < 2} size='small' rounded='smooth' onClick={() => moveActiveTab('right')} />
       </div>
       <div className='tab-items' ref={htmlRef}>
         {opened.map((id) => {
           const file = getFileObject(id) as IFile
           const active = activeId === id
           const editorState = idStateMap.get(id)
+          const isDocumentTitle = active && file.kind !== 'new_tab'
 
           const handleMiddleClick = (e: React.MouseEvent<HTMLElement, MouseEvent>) => {
             // 鼠标中键点击关闭标签页
@@ -259,13 +287,17 @@ const EditorAreaTabs = memo(() => {
                 onMouseDown={handleMiddleClick}
               >
                 <span
-                  style={{
-                    maxWidth: '160px',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
+                  role={isDocumentTitle ? 'heading' : undefined}
+                  aria-level={isDocumentTitle ? 1 : undefined}
                 >
-                  {file.name}
+                  <button
+                    type='button'
+                    className='tab-title'
+                    aria-current={active || undefined}
+                    aria-label={editorState?.hasUnsavedChanges ? t('tabBar.unsaved', { name: file.name }) : undefined}
+                  >
+                    {file.name}
+                  </button>
                 </span>
 
                 <div className='tab-items__right'>
@@ -274,6 +306,7 @@ const EditorAreaTabs = memo(() => {
                   ) : (
                     <MfIconButton
                       icon='ri-close-line'
+                      ariaLabel={t('tabBar.close', { name: file.name })}
                       size='small'
                       rounded='rounded'
                       className='close'

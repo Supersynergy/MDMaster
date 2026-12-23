@@ -27,6 +27,8 @@ export function PreviewContent({ type, filePath, active }: PreviewContentProps) 
     switch (type) {
       case 'image':
         return <ImagePreview filePath={filePath} />
+      case 'office':
+        return <PdfPreview filePath={filePath} office />
       case 'pdf':
         return <PdfPreview filePath={filePath} />
       case 'rtf':

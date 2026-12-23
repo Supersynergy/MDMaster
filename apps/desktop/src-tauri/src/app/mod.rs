@@ -1,8 +1,10 @@
 pub mod bookmarks;
 pub mod clipboard;
 pub mod conf;
+pub mod draft_recovery;
 pub mod file_watcher;
 pub mod keybindings;
+pub mod md_library;
 pub mod opened_cache;
 pub mod speech;
 pub mod themes;

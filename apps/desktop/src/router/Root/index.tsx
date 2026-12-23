@@ -16,6 +16,7 @@ import useLayoutStore from '@/stores/useLayoutStore'
 import { memo, useEffect, useRef } from 'react'
 import { Group, Panel, PanelImperativeHandle, useDefaultLayout } from 'react-resizable-panels'
 import DeferredRootSurfaces from './DeferredRootSurfaces'
+import { startLayout } from './startLayout'
 import { StyleSeparator } from './styles'
 
 export const RESIZE_PANEL_STORAGE_KEY = 'root-resize-panel'
@@ -116,7 +117,7 @@ function Root() {
   return (
     <PageLayout>
       {/* <TitleBar /> */}
-      <Group defaultLayout={defaultLayout} onLayoutChange={onLayoutChanged}>
+      <Group defaultLayout={startLayout(defaultLayout)} onLayoutChange={onLayoutChanged}>
         <Panel
           id='root-left'
           collapsible

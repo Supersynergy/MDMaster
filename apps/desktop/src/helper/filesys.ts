@@ -21,6 +21,7 @@ interface FileEntry {
 export interface IFile extends FileEntry {
   id: string
   content?: string
+  partial?: boolean
   verifiedText?: boolean
 }
 
@@ -76,7 +77,7 @@ export const createUntitledFile = (): IFile => {
 }
 
 export const readDirectory = async (folderPath: string): Promise<IFile[]> => {
-  const message = await invoke<FileSysResult>('open_folder_async', { folderPath })
+  const message = await invoke<FileSysResult & { partial?: boolean }>('open_folder_async', { folderPath })
 
   if (message.code !== FileResultCode.Success) {
     throw new Error(message.content || `Could not open ${folderPath}`)
@@ -99,6 +100,7 @@ export const readDirectory = async (folderPath: string): Promise<IFile[]> => {
       path: folderPath,
       kind: 'dir',
       children: entries,
+      partial: message.partial === true,
     },
   ]
 }

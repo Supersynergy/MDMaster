@@ -1,4 +1,5 @@
 import { memo, useEffect, useState, useTransition } from 'react'
+import { useTranslation } from 'react-i18next'
 import styled from 'styled-components'
 import {
   DEFAULT_EXPLORER_FILTER,
@@ -38,12 +39,11 @@ const normalizeFilter = (value: unknown, opts: { resetQuery?: boolean } = {}): E
     flat: typeof raw.flat === 'boolean' ? raw.flat : DEFAULT_EXPLORER_FILTER.flat,
   }
 
-  return !rawQuery && isSameFilter(filter, LEGACY_DEFAULT_FILTER)
-    ? DEFAULT_EXPLORER_FILTER
-    : filter
+  return filter
 }
 
-const toPersistedFilter = (filter: ExplorerFilter): ExplorerFilter => ({
+const toPersistedFilter = (filter: ExplorerFilter) => ({
+  version: 2,
   ...normalizeFilter(filter),
   query: '',
 })
@@ -54,7 +54,9 @@ export const loadFilter = (): ExplorerFilter => {
     if (!raw) return DEFAULT_EXPLORER_FILTER
 
     const parsed = JSON.parse(raw)
-    const filter = normalizeFilter({ ...DEFAULT_EXPLORER_FILTER, ...parsed }, { resetQuery: true })
+    const normalized = normalizeFilter(parsed, { resetQuery: true })
+    const filter = !parsed?.version && !parsed?.query && isSameFilter(normalized, LEGACY_DEFAULT_FILTER)
+      ? DEFAULT_EXPLORER_FILTER : normalized
     const persisted = toPersistedFilter(filter)
     if (JSON.stringify(parsed) !== JSON.stringify(persisted)) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted))
@@ -65,7 +67,7 @@ export const loadFilter = (): ExplorerFilter => {
   }
 }
 
-const saveFilter = (f: ExplorerFilter) => {
+export const saveFilter = (f: ExplorerFilter) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(toPersistedFilter(f)))
   } catch {}
@@ -74,6 +76,7 @@ const saveFilter = (f: ExplorerFilter) => {
 const Bar = styled.div`
   display: flex;
   flex-direction: column;
+  button:focus-visible { outline: 2px solid ${(p) => p.theme.accentColor}; }
   gap: 6px;
   padding: 6px 8px 8px;
   border-bottom: 1px solid ${(p) => p.theme.borderColor};
@@ -174,6 +177,7 @@ const ExtInput = styled.input`
 type Props = { value: ExplorerFilter; onChange: (f: ExplorerFilter) => void }
 
 const FilterBar = memo(({ value, onChange }: Props) => {
+  const { t } = useTranslation()
   const [local, setLocal] = useState(value)
   const [, startTransition] = useTransition()
 
@@ -195,7 +199,9 @@ const FilterBar = memo(({ value, onChange }: Props) => {
       <Search>
         <i className='ri-search-2-line' />
         <input
-          placeholder='Filter files…'
+          aria-label={t('sidebarExplorer.filter', 'File name or path')}
+          placeholder={t('sidebarExplorer.filter', 'File name or path')}
+          maxLength={120}
           value={local.query}
           autoComplete='off'
           autoCorrect='off'

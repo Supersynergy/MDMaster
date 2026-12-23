@@ -38,6 +38,7 @@ import { printActiveDocument } from '@/helper/printDocument'
 import { debounce, type DebouncedFunc, throttle } from '@/helper/timing'
 import { useEditorKeybindingStore } from '@/hooks/useKeyboard'
 import { getFileContent, initialFileContent } from '@/services/file-info'
+import { createSaveSnapshot } from '@/services/saveSnapshot'
 import { useCommandStore, useEditorStateStore, useEditorStore } from '@/stores'
 import useAppSettingStore from '@/stores/useAppSettingStore'
 import useEditorCounterStore from '@/stores/useEditorCounterStore'
@@ -84,6 +85,7 @@ import { installSourceLinks } from './sourceLinks'
 import { findRenderedHeading, findSourceHeading } from './anchorScroll'
 import { GitHubMarkdownPreview, requiresSourceSafeEditing } from './GitHubMarkdownPreview'
 import { WarningHeader } from './styles'
+import { useDraftProtection } from './DraftRecovery'
 
 type SaveHandlerParams = {
   /**
@@ -155,6 +157,10 @@ function TextEditor(props: TextEditorProps) {
 
   const debounceSaveHandlerCacheRef = useRef<DebouncedFunc<() => Promise<void>>>(null)
   const [enqueueSave] = useState(createSaveQueue)
+  const [snapshot] = useState(() => createSaveSnapshot((args) =>
+    invoke<FileSysResult | { code: 'Conflict'; content: string }>('write_file', args),
+  ))
+  const [conflictPath, setConflictPath] = useState<string>()
   const mounted = useRef(false)
   useLayoutEffect(() => {
     mounted.current = true
@@ -206,7 +212,13 @@ function TextEditor(props: TextEditorProps) {
     ;[40, 120, 300].forEach((delay) => window.setTimeout(run, delay))
   }, [active, execute, id])
 
+  // StrictMode replays unmount cleanup, including delIdStateMap, on first mount.
+  const [initiallyDirty] = useState(() => !curFile.path &&
+    useEditorStateStore.getState().idStateMap.get(id)?.hasUnsavedChanges === true)
   useMount(async () => {
+    if (initiallyDirty && !useEditorStateStore.getState().idStateMap.has(id)) {
+      useEditorStateStore.getState().setIdStateMap(id, { hasUnsavedChanges: true })
+    }
     setEditorDelegate(id, delegate)
     // Voices are looked up once; the menu only lists what is installed.
     setVoices(await speechEngines())
@@ -235,6 +247,17 @@ function TextEditor(props: TextEditorProps) {
   const preloadedContent = filePath === initialDocument.path ? initialDocument.content : undefined
   const unsavedContent = filePath ? undefined : curFile.content
   const isMarkdown = fileTypeConfig.type === 'markdown'
+  const replacedText = useRef<string | undefined>(undefined)
+  const draft = useDraftProtection(id,
+    typeof content === 'string' && !loadError && editorViewType !== EditorViewType.PREVIEW &&
+      (isMarkdown || fileTypeConfig.type === 'text') && !largeDocNotice && content.length <= 1024 * 1024,
+    () => {
+      if (replacedText.current !== undefined) return replacedText.current
+      const doc = editorContextRef.current?.state.doc
+      if (doc && doc.nodeSize > 1024 * 1024 + 2) throw new Error('Draft too large')
+      return doc ? delegate.docToString(doc) : content ?? ''
+    },
+  )
 
   useLayoutEffect(() => {
     if (filePath && filePath === savedPath) return
@@ -250,6 +273,7 @@ function TextEditor(props: TextEditorProps) {
           if (result.code !== FileResultCode.Success) throw new Error(result.content)
           source = result.content
         }
+        if (filePath && source !== undefined) snapshot.loaded(filePath, source)
         const loaded = isMarkdown ? normalizeMarkdownSource(source ?? '') : source ?? ''
         if (isMarkdown) {
           const currentMode =
@@ -291,6 +315,7 @@ function TextEditor(props: TextEditorProps) {
     unsavedContent,
     isMarkdown,
     initialDocument,
+    snapshot,
     updateEditorCounter,
     id,
     fileTypeConfig.defaultMode,
@@ -321,18 +346,31 @@ function TextEditor(props: TextEditorProps) {
             return
           }
           const doc = editorContextRef.current?.state.doc
-          const fileContent = doc ? delegate.docToString(doc) : content ?? file.content
+          const draftTicket = draft.ticket()
+          const replacement = replacedText.current
+          const fileContent = replacement ?? (doc ? delegate.docToString(doc) : content ?? file.content)
           if (fileContent === undefined) return
           const needsPath = !file.path || params.saveAs
           const path = needsPath
             ? await save({ title: 'Save File', defaultPath: file.name ?? `${t('file.untitled')}.md` })
             : file.path
           if (!path) return
-          const result = await invoke<FileSysResult>('write_file', { filePath: path, content: fileContent })
+          const createOnly = (!file.path && initiallyDirty) || (!!params.saveAs && !!conflictPath)
+          const result = await snapshot.save(path, fileContent, createOnly)
+          if (result.code === 'Conflict') {
+            if (createOnly || path !== file.path) {
+              // Retain the original conflict and autosave pause until a copy succeeds.
+              toast.error(t('file.copyExists', { defaultValue: 'Ziel bereits vorhanden. Bitte einen neuen Dateinamen wählen.' }))
+              return
+            }
+            setConflictPath(path)
+            return
+          }
           if (result.code !== FileResultCode.Success) {
             toast.error(result.content)
             return
           }
+          setConflictPath(undefined)
           if (needsPath) {
             const name = getFileNameFromPath(path)
             updateFileObject(id, { ...file, path, name })
@@ -340,7 +378,8 @@ function TextEditor(props: TextEditorProps) {
             insertNodeToFolderData({ ...file, name, path })
           }
           // Do not mark edits made while the dialog or write was pending as saved.
-          if (doc === editorContextRef.current?.state.doc) {
+          if (doc === editorContextRef.current?.state.doc && replacement === replacedText.current) {
+            draft.saved(draftTicket, result.code)
             setContent(fileContent)
             setIdStateMap(id, { hasUnsavedChanges: false })
             params.onSuccess?.()
@@ -352,12 +391,14 @@ function TextEditor(props: TextEditorProps) {
         }
       })
     },
-    [active, content, id, delegate, t, insertNodeToFolderData, enqueueSave],
+    [active, content, id, delegate, t, insertNodeToFolderData, enqueueSave, snapshot, draft, initiallyDirty, conflictPath],
   )
 
   const debounceSave = useMemo(() => {
-    return debounce(() => saveHandler({ active: true }), settingData.autosave_interval)
-  }, [settingData.autosave_interval, saveHandler])
+    return debounce(() => {
+      if (!conflictPath || conflictPath !== filePath) void saveHandler({ active: true })
+    }, settingData.autosave_interval)
+  }, [settingData.autosave_interval, saveHandler, conflictPath, filePath])
 
   const debounceRefreshToc = useMemo(
     () => debounce(() => execute('app:toc_refresh'), 1000),
@@ -385,6 +426,8 @@ function TextEditor(props: TextEditorProps) {
     (newContent: string) => {
       if (!active) return
       editorRef.current?.setContent(newContent)
+      replacedText.current = newContent
+      draft.changed()
       setContent(newContent)
       updateEditorCounter(newContent)
       refreshTocSoon()
@@ -395,7 +438,7 @@ function TextEditor(props: TextEditorProps) {
         hasUnsavedChanges: true,
       })
     },
-    [active, id, refreshTocSoon, updateEditorCounter],
+    [active, id, refreshTocSoon, updateEditorCounter, draft],
   )
 
   const editorTypeSwitchingRef = useRef(false)
@@ -969,6 +1012,8 @@ function TextEditor(props: TextEditorProps) {
       centerActiveCursor()
 
       if (tr?.docChanged && !tr.getMeta('APPLY_MARKS')) {
+        replacedText.current = undefined
+        draft.changed()
         debounceUpdateEditorCounterFromDoc(params.state.doc)
         const state = {
           hasUnsavedChanges: true,
@@ -990,6 +1035,7 @@ function TextEditor(props: TextEditorProps) {
       debounceRefreshToc,
       debounceSaveHandler,
       debounceUpdateEditorCounterFromDoc,
+      draft,
       id,
       settingData,
     ],
@@ -1045,6 +1091,14 @@ function TextEditor(props: TextEditorProps) {
       onContextMenu={handleContextMenu}
       onKeyDown={handleMenuKey}
     >
+      {conflictPath && conflictPath === filePath && (
+        <div role='alert' style={{ zIndex: 2, alignSelf: 'start', background: 'Canvas', color: 'CanvasText', padding: '8px 12px', border: '1px solid currentColor' }}>
+          {t('file.externalChange', { defaultValue: 'Datei extern geändert oder gelöscht. Automatisches Speichern pausiert. Dein Entwurf bleibt offen.' })}{' '}
+          <button type='button' onClick={() => void saveHandler({ saveAs: true })}>
+            {t('file.saveCopy', { defaultValue: 'Kopie speichern …' })}
+          </button>
+        </div>
+      )}
       {largeDocNotice && (
         <div
           data-testid='large-document-banner'

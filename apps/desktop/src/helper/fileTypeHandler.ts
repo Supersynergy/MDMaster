@@ -3,7 +3,7 @@ import useAppSettingStore from '@/stores/useAppSettingStore'
 import type { EditorViewType } from 'rme'
 import { getFileExtension, MARKDOWN_EXTENSIONS, type IFile } from './filesys'
 
-export type FileType = 'markdown' | 'image' | 'json' | 'text' | 'rtf' | 'pdf' | 'unsupported'
+export type FileType = 'markdown' | 'image' | 'json' | 'text' | 'rtf' | 'pdf' | 'office' | 'unsupported'
 
 const VIEW_PREVIEW = 'preview' as EditorViewType
 const VIEW_WYSIWYG = 'wysiwyg' as EditorViewType
@@ -66,7 +66,7 @@ const IMAGE_EXTENSIONS = new Set([
 
 // Known extensions offered by File ▸ Open; All Files also accepts verified text.
 export const OPEN_DIALOG_EXTENSIONS: string[] = [
-  ...MARKDOWN_EXTENSIONS, 'json', 'rtf', 'pdf',
+  ...MARKDOWN_EXTENSIONS, 'json', 'rtf', 'pdf', 'docx', 'doc', 'odt',
   ...IMAGE_EXTENSIONS,
   ...CODE_EXTENSIONS,
   ...PLAIN_TEXT_EXTENSIONS,
@@ -104,6 +104,10 @@ export function getFileTypeConfig(file: IFile): FileTypeConfig {
         supportedModes: [VIEW_PREVIEW, VIEW_SOURCECODE],
         defaultMode: VIEW_PREVIEW,
       }
+    case 'docx':
+    case 'doc':
+    case 'odt':
+      return { type: 'office', supportedModes: [VIEW_PREVIEW], defaultMode: VIEW_PREVIEW }
     case 'pdf':
       return {
         type: 'pdf',

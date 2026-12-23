@@ -25,7 +25,7 @@ async function openDocument(path: string): Promise<string> {
     const fileName = getFileNameFromPath(path) || path
     const { type } = getFileTypeConfig({ name: fileName, path, kind: 'file', id: '' })
     let content: string | undefined
-    if (type !== 'pdf' && type !== 'image') {
+    if (type !== 'office' && type !== 'pdf' && type !== 'image') {
       const result = await getFileContent(path)
       if (result.code !== FileResultCode.Success) throw new Error(result.content)
       if (type !== 'rtf') content = result.content

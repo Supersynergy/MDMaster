@@ -2,6 +2,7 @@ import type { IFile } from '@/helper/filesys'
 import { useEditorStore } from '@/stores'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { memo, useEffect, useMemo, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import styled from 'styled-components'
 import { MAX_FILTERED_FILES } from './filter'
 
@@ -112,12 +113,22 @@ const frecencyScore = (path: string, frec: FrecencyMap) => {
   return e.count * decay
 }
 
+/** Most-used paths with their decayed score, as ranking boost for other panels. */
+export const frecencyBoost = (limit = 100): Record<string, number> => {
+  const frec = loadFrec()
+  const scored = Object.keys(frec)
+    .map((path) => [path, frecencyScore(path, frec)] as const)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+  return Object.fromEntries(scored)
+}
+
 const flatten = (nodes: IFile[]) => {
   const out: IFile[] = []
   const seen = new Set<string>()
   const stack = [...nodes].reverse()
 
-  while (stack.length > 0 && out.length < MAX_FILTERED_FILES) {
+  while (stack.length > 0) {
     const n = stack.pop()
     if (!n) continue
 
@@ -173,26 +184,30 @@ type Props = {
   onOpen: (file: IFile) => void
 }
 
+export const rankFiles = (files: IFile[], query: string, frec: FrecencyMap) => {
+  const flat = flatten(files)
+  const q = query.trim().toLowerCase()
+  const scored = flat.map((f) => {
+    const name = (f.name || '').toLowerCase()
+    let s = 0
+    if (q && name === q) s = 1000
+    else if (q && name.startsWith(q)) s = 800
+    else if (q && name.includes(q)) s = 600 - name.indexOf(q)
+    else s = 100
+    s += frecencyScore(f.path || '', frec) * 50
+    return { f, s }
+  })
+  const sorted = scored.sort((a, b) => b.s - a.s).slice(0, MAX_FILTERED_FILES).map((x) => x.f)
+  return { sorted, total: scored.length }
+}
+
 const FlatResults = memo(({ files, rootPath, query, onOpen }: Props) => {
   const { activeId } = useEditorStore()
   const frec = useMemo(() => loadFrec(), [files])
   const listRef = useRef<HTMLDivElement>(null)
   const sortedRef = useRef<IFile[]>([])
-  const sorted = useMemo(() => {
-    const flat = flatten(files)
-    const q = query.toLowerCase()
-    const scored = flat.map((f) => {
-      const name = (f.name || '').toLowerCase()
-      let s = 0
-      if (q && name === q) s = 1000
-      else if (q && name.startsWith(q)) s = 800
-      else if (q && name.includes(q)) s = 600 - name.indexOf(q)
-      else s = 100
-      s += frecencyScore(f.path || '', frec) * 50
-      return { f, s }
-    })
-    return scored.sort((a, b) => b.s - a.s).map((x) => x.f)
-  }, [files, query, frec])
+  const { t } = useTranslation()
+  const { sorted, total } = useMemo(() => rankFiles(files, query, frec), [files, query, frec])
   const virtualizer = useVirtualizer({
     count: sorted.length,
     getScrollElement: () => listRef.current,
@@ -234,14 +249,15 @@ const FlatResults = memo(({ files, rootPath, query, onOpen }: Props) => {
   }
 
   if (sorted.length === 0) {
-    return <Empty>No files match</Empty>
+    return <Empty>{t('sidebarExplorer.empty', 'No matching files')}</Empty>
   }
 
   return (
     <List ref={listRef}>
       <Header>
-        <span>{sorted.length} files</span>
-        <span>sorted by relevance · frecency</span>
+        <span>{total > sorted.length
+          ? t('sidebarExplorer.top', { count: sorted.length, total, defaultValue: 'Top {{count}} of {{total}}' })
+          : t('sidebarExplorer.count', { count: total, defaultValue: '{{count}} files' })}</span>
       </Header>
       <VirtualItems style={{ height: `${virtualizer.getTotalSize()}px` }}>
         {virtualizer.getVirtualItems().map((virtualItem) => {

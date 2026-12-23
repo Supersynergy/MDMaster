@@ -13,6 +13,7 @@ pub enum FileType {
     Code,
     Rtf,
     Pdf,
+    Office,
     Directory,
 }
 
@@ -215,6 +216,8 @@ pub fn get_file_type(file_name: &str) -> FileType {
         FileType::Rtf
     } else if ext == "pdf" {
         FileType::Pdf
+    } else if matches!(ext.as_str(), "docx" | "doc" | "odt") {
+        FileType::Office
     } else if CODE_EXTS.contains(&ext.as_str()) {
         FileType::Code
     } else if PLAIN_TEXT_EXTS.contains(&ext.as_str())
@@ -355,6 +358,10 @@ mod tests {
         assert!(super::is_supported_file_name("a.json"));
         assert!(super::is_supported_file_name("a.txt"));
         assert!(super::is_supported_file_name("a.png"));
+        for name in ["a.DOCX", "a.DOC", "a.odt"] {
+            assert!(super::is_supported_file_name(name));
+            assert_eq!(super::get_file_type(name), super::FileType::Office);
+        }
         assert!(!super::is_supported_file_name("a.exe"));
         assert!(!super::is_supported_file_name(""));
     }

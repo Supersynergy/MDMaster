@@ -3,6 +3,7 @@ import { useCommandStore, useEditorStore } from '@/stores'
 import useEditorViewTypeStore, { requestEditorViewType } from '@/stores/useEditorViewTypeStore'
 import useFileTypeConfigStore from '@/stores/useFileTypeConfigStore'
 import { lazy, memo, Suspense, useEffect } from 'react'
+import DraftRecovery from './DraftRecovery'
 import { EmptyState } from './EmptyState'
 
 const EditorWorkspace = lazy(() => import('./EditorWorkspace'))
@@ -48,14 +49,17 @@ function EditorArea() {
     })
   }, [addCommand])
 
-  if (opened.length === 0) {
-    return <EmptyState />
-  }
-
   return (
-    <Suspense fallback={<EditorWorkspaceFallback />}>
-      <EditorWorkspace opened={opened} activeId={activeId} />
-    </Suspense>
+    <div className='w-full h-full' style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+        {opened.length === 0 ? <EmptyState /> : (
+          <Suspense fallback={<EditorWorkspaceFallback />}>
+            <EditorWorkspace opened={opened} activeId={activeId} />
+          </Suspense>
+        )}
+      </div>
+      <DraftRecovery activeId={activeId} />
+    </div>
   )
 }
 

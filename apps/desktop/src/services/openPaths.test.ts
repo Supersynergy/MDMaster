@@ -169,3 +169,15 @@ describe('overlapping saves', () => {
     expect(next).toHaveBeenCalledTimes(1)
   })
 })
+
+it('never reads office previews as text or puts them in the save queue', async () => {
+  const paths = ['/tmp/test.docx', '/tmp/test.DOC', '/tmp/test.odt']
+  await handleOpenedPaths(paths)
+  expect(reads()).toHaveLength(0)
+  expect(useEditorStore.getState().opened).toHaveLength(3)
+  for (const path of paths) {
+    const file = getFileObjectByPath(path)!
+    expect(initialFileContent.get(file)).toBeUndefined()
+    expect(getFileTypeConfig(file).supportedModes).toEqual(['preview'])
+  }
+})

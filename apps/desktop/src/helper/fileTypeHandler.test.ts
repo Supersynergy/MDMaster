@@ -94,3 +94,10 @@ describe('getFileTypeConfig', () => {
     expect(getFileTypeConfig(file('/x/archive.tar.gz')).type).toBe('unsupported')
   })
 })
+
+it.each(['docx', 'doc', 'odt'])('only offers read-only preview for %s', (ext) => {
+  const cfg = getFileTypeConfig({ ...file(`/tmp/DRAFT.${ext.toUpperCase()}`), verifiedText: true })
+  expect(cfg).toEqual({ type: 'office', defaultMode: 'preview', supportedModes: ['preview'] })
+  expect(isTextfileType(cfg)).toBe(false)
+  expect(OPEN_DIALOG_EXTENSIONS).toContain(ext)
+})

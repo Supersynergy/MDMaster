@@ -29,7 +29,7 @@ export const isExplorerFilterActive = (filter: ExplorerFilter): boolean => {
   return normalizeFilterQuery(filter.query).trim() !== '' || filter.scope !== 'all'
 }
 
-export const matchesExplorerFilter = (file: IFile, filter: ExplorerFilter): boolean => {
+export const matchesExplorerFilter = (file: IFile, filter: ExplorerFilter, relative = ''): boolean => {
   if (filter.hideHidden && isHiddenNode(file)) return false
 
   const name = (file.name || '').toLowerCase()
@@ -37,7 +37,7 @@ export const matchesExplorerFilter = (file: IFile, filter: ExplorerFilter): bool
 
   if (file.kind !== 'file') return !query || name.includes(query)
 
-  if (query && !name.includes(query)) return false
+  if (query && !name.includes(query) && !relative.toLowerCase().includes(query.replaceAll('\\', '/'))) return false
   if (filter.scope === 'all') return true
   if (filter.scope === 'md') return /\.(md|mdx|markdown)$/i.test(name)
 
@@ -65,7 +65,7 @@ const pushMatchedFile = (out: IFile[], node: IFile, state: FilterState) => {
   state.files += 1
 }
 
-const filterChildren = (nodes: IFile[], filter: ExplorerFilter, state: FilterState): IFile[] => {
+const filterChildren = (nodes: IFile[], filter: ExplorerFilter, state: FilterState, prefix = ''): IFile[] => {
   const out: IFile[] = []
   const query = normalizeFilterQuery(filter.query).trim()
   const active = isExplorerFilterActive(filter)
@@ -74,15 +74,16 @@ const filterChildren = (nodes: IFile[], filter: ExplorerFilter, state: FilterSta
     if (state.files >= state.limit) break
     if (filter.hideHidden && isHiddenNode(node)) continue
 
+    const relative = prefix + (node.name || '')
     if (node.kind === 'dir') {
-      const children = filterChildren(node.children || [], filter, state)
+      const children = filterChildren(node.children || [], filter, state, `${relative}/`)
       if (children.length > 0 || !active || (query && matchesExplorerFilter(node, filter))) {
         out.push({ ...node, children })
       }
       continue
     }
 
-    if (matchesExplorerFilter(node, filter)) {
+    if (matchesExplorerFilter(node, filter, relative)) {
       pushMatchedFile(out, node, state)
     }
   }
@@ -93,12 +94,13 @@ const filterChildren = (nodes: IFile[], filter: ExplorerFilter, state: FilterSta
 export const filterExplorerTree = (
   nodes: IFile[] | null,
   filter: ExplorerFilter,
+  queryLimit = MAX_FILTERED_FILES,
 ): IFile[] | null => {
   if (!nodes || nodes.length === 0) return nodes
 
   const query = normalizeFilterQuery(filter.query).trim()
   const state: FilterState = {
-    limit: query ? MAX_FILTERED_FILES : Number.POSITIVE_INFINITY,
+    limit: query ? queryLimit : Number.POSITIVE_INFINITY,
     files: 0,
   }
   const [root, ...rest] = nodes

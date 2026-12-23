@@ -103,6 +103,22 @@
       </dict>
       <dict>
         <key>CFBundleTypeName</key>
+        <string>Office Document</string>
+        <key>CFBundleTypeRole</key>
+        <string>Viewer</string>
+        <key>LSHandlerRank</key>
+        <string>Alternate</string>
+        <key>CFBundleTypeExtensions</key>
+        <array><string>docx</string><string>doc</string><string>odt</string></array>
+        <key>LSItemContentTypes</key>
+        <array>
+          <string>org.openxmlformats.wordprocessingml.document</string>
+          <string>com.microsoft.word.doc</string>
+          <string>org.oasis-open.opendocument.text</string>
+        </array>
+      </dict>
+      <dict>
+        <key>CFBundleTypeName</key>
         <string>PDF Document</string>
         <key>CFBundleTypeRole</key>
         <string>Viewer</string>

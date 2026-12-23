@@ -64,6 +64,7 @@ pub enum FileResultCode {
     InvalidPath = -3,
     TooLarge = -4,
     InvalidText = -5,
+    Conflict = -6,
     UnknownError = -99,
 }
 
@@ -74,14 +75,21 @@ pub struct FileResult {
 }
 
 pub fn read_directory(dir_path: &str) -> Result<Vec<FileInfo>, FileResultCode> {
+    read_directory_report(dir_path).map(|(files, _)| files)
+}
+
+fn read_directory_report(dir_path: &str) -> Result<(Vec<FileInfo>, bool), FileResultCode> {
     let mut visited = 0;
-    read_directory_limited(
+    let mut partial = false;
+    let files = read_directory_limited(
         Path::new(dir_path),
         0,
         &mut visited,
         MAX_DIRECTORY_ENTRIES,
         MAX_DIRECTORY_DEPTH,
-    )
+        &mut partial,
+    )?;
+    Ok((files, partial))
 }
 
 /// Walks a workspace tree within a budget.
@@ -95,9 +103,11 @@ fn read_directory_limited(
     visited: &mut usize,
     max_entries: usize,
     max_depth: usize,
+    partial: &mut bool,
 ) -> Result<Vec<FileInfo>, FileResultCode> {
     // 同步版本保留，作为兼容性接口
     if depth > max_depth {
+        *partial = true;
         return Ok(Vec::new());
     }
     let paths = match fs::read_dir(new_path) {
@@ -116,6 +126,7 @@ fn read_directory_limited(
     for path in paths {
         *visited += 1;
         if *visited > max_entries {
+            *partial = true;
             break;
         }
 
@@ -150,8 +161,16 @@ fn read_directory_limited(
 
         if file_type.is_dir() {
             kind = String::from("dir");
-            children =
-                read_directory_limited(&file_path, depth + 1, visited, max_entries, max_depth).ok();
+            children = read_directory_limited(
+                &file_path,
+                depth + 1,
+                visited,
+                max_entries,
+                max_depth,
+                partial,
+            )
+            .map_err(|_| *partial = true)
+            .ok();
         }
 
         let new_file_info = FileInfo {
@@ -375,7 +394,10 @@ mod tests {
         }
 
         let mut visited = 0;
-        let files = read_directory_limited(tmp.path(), 0, &mut visited, 3, 8).unwrap();
+        let mut partial = false;
+        let files =
+            read_directory_limited(tmp.path(), 0, &mut visited, 3, 8, &mut partial).unwrap();
+        assert!(partial);
 
         assert_eq!(files.len(), 3);
     }
@@ -387,7 +409,10 @@ mod tests {
         fs::write(tmp.path().join("a").join("top.md"), "# Top").unwrap();
 
         let mut visited = 0;
-        let files = read_directory_limited(tmp.path(), 0, &mut visited, 100, 1).unwrap();
+        let mut partial = false;
+        let files =
+            read_directory_limited(tmp.path(), 0, &mut visited, 100, 1, &mut partial).unwrap();
+        assert!(partial);
 
         let a = files.iter().find(|file| file.name == "a").unwrap();
         let a_children = a.children.as_ref().unwrap();
@@ -547,6 +572,102 @@ mod tests {
         assert_eq!(fs::read(&target).unwrap(), b"new");
     }
 
+    // Driven by TextEditor.recovery.test.tsx. Never use an incoming path on disk.
+    #[tokio::test]
+    #[ignore = "requires the mounted editor's synthetic IPC payload"]
+    async fn native_save_fixture() {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Request {
+            file_path: String,
+            content: String,
+            expected_content: Option<String>,
+            create_only: Option<bool>,
+        }
+        let request: Request =
+            serde_json::from_str(&std::env::var("MDMASTER_TEST_IPC").unwrap()).unwrap();
+        assert_eq!(request.file_path, "/synthetic/note.txt");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note.txt");
+        let save = || {
+            cmd::write_file(
+                path.to_str().unwrap().to_owned(),
+                request.content.clone(),
+                request.expected_content.clone(),
+                request.create_only,
+            )
+        };
+        // Same edit and command must succeed on the unchanged document. A
+        // blanket refusal or a read-only fixture cannot satisfy this check.
+        fs::write(&path, b"first\r\n").unwrap();
+        assert!(matches!(save().await.code, FileResultCode::Success));
+        let control = fs::read(&path).unwrap();
+        assert_eq!(control, request.content.as_bytes());
+        fs::write(&path, "extern 🐚\r\n").unwrap();
+        let before = fs::read(&path).unwrap();
+        let result = save().await;
+        let after = fs::read(&path).unwrap();
+        println!(
+            "SAVE_RESULT={}",
+            serde_json::json!({
+                "code": result.code, "before": before, "after": after, "control": control,
+            })
+        );
+    }
+
+    #[test]
+    fn guarded_save_keeps_external_edits_and_deletions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note.md");
+        let name = path.to_str().unwrap();
+        fs::write(&path, "other").unwrap();
+        let result = write_with_snapshot(name, "mine", Some("prior"));
+        assert!(!matches!(result.code, FileResultCode::Success));
+        assert!(matches!(result.code, FileResultCode::Conflict));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "other");
+        fs::remove_file(&path).unwrap();
+        let deleted = write_with_snapshot(name, "mine", Some("other"));
+        assert!(matches!(deleted.code, FileResultCode::Conflict));
+        assert!(!path.exists());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn guarded_copy_never_replaces_existing_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original.txt");
+        let copy = dir.path().join("copy.txt");
+        fs::write(&original, b"external change").unwrap();
+        let save = |path: &Path| write_new_copy(path, "mine").code;
+        assert!(matches!(save(&original), FileResultCode::Conflict));
+        #[cfg(unix)]
+        {
+            let alias = dir.path().join("alias.txt");
+            std::os::unix::fs::symlink(&original, &alias).unwrap();
+            assert!(matches!(save(&alias), FileResultCode::Conflict));
+            assert!(alias.is_symlink());
+        }
+        assert_eq!(fs::read(&original).unwrap(), b"external change");
+        assert!(matches!(save(&copy), FileResultCode::Success));
+        assert!(matches!(save(&copy), FileResultCode::Conflict));
+        let result = write_with_snapshot(copy.to_str().unwrap(), "next", Some("mine"));
+        assert!(matches!(result.code, FileResultCode::Success));
+        assert_eq!(fs::read(&copy).unwrap(), b"next");
+    }
+
+    #[test]
+    fn guarded_save_compares_decoded_text_and_preserves_utf16() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("note.md");
+        let name = path.to_str().unwrap();
+        fs::write(&path, [0xff, 0xfe, b'x', 0, 13, 0, 10, 0]).unwrap();
+        let save = |old, new| write_with_snapshot(name, new, Some(old)).code;
+        assert!(matches!(save("x\n", "z"), FileResultCode::Conflict));
+        assert!(matches!(save("x\r\n", "y"), FileResultCode::Success));
+        assert!(matches!(save("y", "z"), FileResultCode::Success));
+        assert_eq!(fs::read(&path).unwrap(), [0xff, 0xfe, b'z', 0]);
+    }
+
     #[test]
     fn write_file_replaces_existing_content_atomically() {
         let tmp = tempfile::tempdir().unwrap();
@@ -651,7 +772,18 @@ fn file_io_error(action: &str, error: io::Error) -> FileResult {
     }
 }
 
+fn office_document(path: &Path) -> bool {
+    path.to_str()
+        .is_some_and(|s| mdviewy_utils::get_file_type(s) == mdviewy_utils::FileType::Office)
+}
+
 pub fn read_file(path: &str) -> FileResult {
+    if office_document(Path::new(path)) {
+        return FileResult {
+            code: FileResultCode::InvalidText,
+            content: "Read-only document".into(),
+        };
+    }
     let too_large = || FileResult {
         code: FileResultCode::TooLarge,
         content: String::from(
@@ -830,22 +962,44 @@ pub fn read_file_tail(path: &str, max_bytes: usize) -> FileWindowResult {
     read_file_window(path, start_offset, window_len)
 }
 
-fn atomic_write(path: &Path, content: &[u8]) -> io::Result<()> {
+enum WriteGuard<'a> {
+    Replace(Option<&'a str>),
+    CreateOnly,
+}
+
+fn atomic_write(path: &Path, content: &[u8], guard: WriteGuard<'_>) -> io::Result<()> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
 
-    if let Ok(metadata) = fs::metadata(path) {
-        temporary
-            .as_file()
-            .set_permissions(metadata.permissions())?;
+    if matches!(guard, WriteGuard::Replace(_)) {
+        if let Ok(metadata) = fs::metadata(path) {
+            temporary
+                .as_file()
+                .set_permissions(metadata.permissions())?;
+        }
     }
 
     temporary.write_all(content)?;
     temporary.as_file_mut().sync_all()?;
-    temporary.persist(path).map_err(|error| error.error)?;
+    // Compare the unnormalized text at the last possible moment, after the
+    // potentially slow flush. A vanished/invalid file is never a new file.
+    if let WriteGuard::Replace(Some(expected)) = guard {
+        let name = path.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+        let current = read_file(name);
+        if !matches!(current.code, FileResultCode::Success) || current.content != expected {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+    }
+    // A copy must still be a new file at publication, even after a slow dialog
+    // or flush. Never resolve a destination symlink to its existing target.
+    match guard {
+        WriteGuard::CreateOnly => temporary.persist_noclobber(path),
+        WriteGuard::Replace(_) => temporary.persist(path),
+    }
+    .map_err(|error| error.error)?;
 
     #[cfg(unix)]
     fs::File::open(parent)?.sync_all()?;
@@ -853,12 +1007,19 @@ fn atomic_write(path: &Path, content: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn save_text(path: &Path, content: &str) -> io::Result<()> {
+fn save_text(path: &Path, content: &str, expected: Option<&str>) -> io::Result<()> {
+    let read_only = || io::Error::new(io::ErrorKind::PermissionDenied, "Read-only document");
+    if office_document(path) {
+        return Err(read_only());
+    }
     let existing_path;
     let bom = match fs::symlink_metadata(path) {
         Ok(metadata) => {
             // Persist to the target, rather than replacing the symlink itself.
             existing_path = fs::canonicalize(path)?;
+            if office_document(&existing_path) {
+                return Err(read_only());
+            }
             if !metadata.is_file() && (!metadata.is_symlink() || !existing_path.is_file()) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -872,12 +1033,19 @@ fn save_text(path: &Path, content: &str) -> io::Result<()> {
             TextBom::detect(&prefix)
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return atomic_write(path, content.as_bytes());
+            if expected.is_some() {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            return atomic_write(path, content.as_bytes(), WriteGuard::Replace(None));
         }
         Err(error) => return Err(error),
     };
     let Some(bom) = bom else {
-        return atomic_write(&existing_path, content.as_bytes());
+        return atomic_write(
+            &existing_path,
+            content.as_bytes(),
+            WriteGuard::Replace(expected),
+        );
     };
     let mut bytes = bom.bytes().to_vec();
     match bom {
@@ -885,11 +1053,36 @@ fn save_text(path: &Path, content: &str) -> io::Result<()> {
         TextBom::Utf16Le => bytes.extend(content.encode_utf16().flat_map(u16::to_le_bytes)),
         TextBom::Utf16Be => bytes.extend(content.encode_utf16().flat_map(u16::to_be_bytes)),
     }
-    atomic_write(&existing_path, &bytes)
+    atomic_write(&existing_path, &bytes, WriteGuard::Replace(expected))
 }
 
 pub fn write_file(path: &str, content: &str) -> FileResult {
-    match save_text(Path::new(path), content) {
+    write_with_snapshot(path, content, None)
+}
+
+fn write_with_snapshot(path: &str, content: &str, expected: Option<&str>) -> FileResult {
+    write_result(
+        save_text(Path::new(path), content, expected),
+        expected.is_some(),
+    )
+}
+
+fn write_new_copy(path: &Path, content: &str) -> FileResult {
+    if office_document(path) {
+        return file_io_error("write", io::ErrorKind::PermissionDenied.into());
+    }
+    write_result(
+        atomic_write(path, content.as_bytes(), WriteGuard::CreateOnly),
+        true,
+    )
+}
+
+fn write_result(result: io::Result<()>, guarded: bool) -> FileResult {
+    match result {
+        Err(error) if guarded && error.kind() == io::ErrorKind::AlreadyExists => FileResult {
+            code: FileResultCode::Conflict,
+            content: "File changed on disk. Save a copy to keep both versions.".into(),
+        },
         Ok(()) => FileResult {
             code: FileResultCode::Success,
             content: String::from("File written successfully"),
@@ -1230,41 +1423,28 @@ pub mod cmd {
 
     use super::{FileResult, MoveFileInfo};
 
+    #[derive(serde::Serialize)]
+    pub struct FolderResult {
+        #[serde(flatten)]
+        result: FileResult,
+        partial: bool,
+    }
+
     #[tauri::command]
-    pub async fn open_folder_async(folder_path: String) -> FileResult {
-        match tokio::task::spawn_blocking(move || fc::read_directory(&folder_path)).await {
-            Ok(Ok(files)) => {
-                let json_data = fc::files_to_json(files);
-                let content = match json_data.code {
-                    fc::FileResultCode::Success => json_data.content,
-                    _ => String::from(""),
-                };
-
-                if content.is_empty() {
-                    return FileResult {
-                        code: fc::FileResultCode::NotFound,
-                        content: String::from("Folder not found"),
-                    };
-                }
-
-                FileResult {
-                    code: fc::FileResultCode::Success,
-                    content,
-                }
-            }
-            Ok(Err(fc::FileResultCode::TooLarge)) => FileResult {
-                code: fc::FileResultCode::TooLarge,
-                content: String::from(
-                    "This folder is too large to open safely. Choose a smaller Markdown workspace.",
-                ),
+    pub async fn open_folder_async(folder_path: String) -> FolderResult {
+        match tokio::task::spawn_blocking(move || fc::read_directory_report(&folder_path)).await {
+            Ok(Ok((files, partial))) => FolderResult {
+                result: fc::files_to_json(files),
+                partial,
             },
-            Ok(Err(code)) => FileResult {
-                code,
-                content: String::from("Failed to read directory"),
-            },
-            Err(_) => FileResult {
-                code: fc::FileResultCode::UnknownError,
-                content: String::from("Failed to read directory"),
+            error => FolderResult {
+                partial: false,
+                result: FileResult {
+                    code: error
+                        .unwrap_or(Err(fc::FileResultCode::UnknownError))
+                        .unwrap_err(),
+                    content: String::from("Failed to read directory"),
+                },
             },
         }
     }
@@ -1312,8 +1492,22 @@ pub mod cmd {
     }
 
     #[tauri::command]
-    pub fn write_file(file_path: &str, content: &str) -> FileResult {
-        fc::write_file(file_path, content)
+    pub async fn write_file(
+        file_path: String,
+        content: String,
+        expected_content: Option<String>,
+        create_only: Option<bool>,
+    ) -> FileResult {
+        tokio::task::spawn_blocking(move || match expected_content {
+            _ if create_only == Some(true) => fc::write_new_copy(Path::new(&file_path), &content),
+            Some(expected) => fc::write_with_snapshot(&file_path, &content, Some(&expected)),
+            None => fc::write_file(&file_path, &content),
+        })
+        .await
+        .unwrap_or_else(|error| FileResult {
+            code: FileResultCode::UnknownError,
+            content: format!("Failed to write file: {error}"),
+        })
     }
 
     #[tauri::command]

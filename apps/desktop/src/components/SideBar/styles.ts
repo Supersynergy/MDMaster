@@ -10,6 +10,11 @@ export const SideBarHeader = styled.div`
   height: 24px;
   background-color: ${(props) => props.theme.sideBarHeaderBgColor};
   border-bottom: 1px solid ${(props) => props.theme.borderColor};
+
+  button:focus-visible {
+    outline: 2px solid ${(props) => props.theme.accentColor};
+    outline-offset: -2px;
+  }
 `
 
 export const Container = styled.div<ContainerProps>`
@@ -58,5 +63,5 @@ export const Container = styled.div<ContainerProps>`
 `
 
 interface ContainerProps {
-  noActiveItem: boolean
+  noActiveItem?: boolean
 }

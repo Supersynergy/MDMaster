@@ -9,6 +9,7 @@ mod diagnostics;
 mod fc;
 mod font;
 mod menu;
+mod office_preview;
 mod search;
 mod setup;
 mod task_system;
@@ -185,6 +186,10 @@ pub fn run() {
             },
         ))
         .invoke_handler(tauri::generate_handler![
+            app::draft_recovery::list_drafts,
+            app::draft_recovery::store_draft,
+            app::draft_recovery::read_draft,
+            app::draft_recovery::mark_draft_saved,
             diagnostics::frontend_diag_log,
             fc::cmd::open_folder_async,
             fc::cmd::get_file_content,
@@ -192,6 +197,7 @@ pub fn run() {
             fc::cmd::read_file_tail,
             fc::cmd::write_file,
             fc::cmd::write_u8_array_to_file,
+            office_preview::office_preview,
             fc::cmd::read_u8_array_from_file,
             fc::cmd::delete_file,
             fc::cmd::copy_file_by_from,
@@ -232,6 +238,14 @@ pub fn run() {
             bookmarks::cmd::edit_bookmark,
             bookmarks::cmd::remove_bookmark,
             search::cmd::search_files_async,
+            app::md_library::cmd::md_library_status,
+            app::md_library::cmd::md_library_select,
+            app::md_library::cmd::md_library_stop,
+            app::md_library::cmd::md_library_refresh,
+            app::md_library::cmd::md_library_search,
+            app::md_library::cmd::md_library_content,
+            app::md_library::cmd::md_library_copies,
+            app::md_library::cmd::md_library_cancel_content,
             themes::cmd::load_themes,
             themes::cmd::download_theme,
             themes::cmd::remove_theme,
